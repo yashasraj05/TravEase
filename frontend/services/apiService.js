@@ -1,6 +1,6 @@
 // Basic configuration (editable)
 const API_CONFIG = {
-  baseURL: "<BACKEND_URL>", // Configure the relevant backend url
+  baseURL: 'https://8080-kode-ws-7948d1d65.hebbale.academy', // Configure the relevant backend url
   headers: {
   "Content-Type": "application/json",
   },

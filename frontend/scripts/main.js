@@ -7,13 +7,13 @@ const closeModalBtn = document.getElementById("closeModalBtn");
 const travelForm = document.getElementById("travelForm");
 const modalTitle = document.getElementById("modalTitle");
 
-// ✅ Delete confirmation modal
+// Delete confirmation modal
 const confirmModal = document.getElementById("confirmModal");
 const cancelDeleteBtn = document.getElementById("cancelDeleteBtn");
 const confirmDeleteBtn = document.getElementById("confirmDeleteBtn");
 
-let editTravelId = "";
-let deleteTravelId = "";
+let editTravelId = null; // Changed from "" to null for clarity
+let deleteTravelId = null; // Changed from "" to null for clarity
 
 document.addEventListener("DOMContentLoaded", () => {
   loadTravels();
@@ -21,7 +21,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
 async function loadTravels() {
   try {
-    const travels = await ApiService.get("/travel/");
+    //
+    // --- THIS IS THE FIX ---
+    // The path must be /travel/combos to match your router
+    //
+    const travels = await ApiService.get("/travel/combos");
     renderTravels(travels);
   } catch (error) {
     console.error("Error fetching travel combos:", error);
@@ -79,14 +83,18 @@ closeModalBtn.addEventListener("click", () => closeModal());
 function openModal(travel = null) {
   modal.style.display = "flex";
   if (travel) {
+    // Editing an existing combo
     modalTitle.textContent = "Edit Travel Combo";
+    editTravelId = travel.id; // Set the ID for submission
     document.getElementById("title").value = travel.title || "";
     document.getElementById("description").value = travel.description || "";
     document.getElementById("category").value = travel.category || "";
     document.getElementById("base_price").value = travel.base_price || "";
     document.getElementById("inclusions").value = travel.inclusions || "";
   } else {
+    // Adding a new combo
     modalTitle.textContent = "Add Travel Combo";
+    editTravelId = null; // Ensure no ID is set
     travelForm.reset();
   }
 }
@@ -94,41 +102,51 @@ function openModal(travel = null) {
 function closeModal() {
   modal.style.display = "none";
   editTravelId = null;
+  travelForm.reset(); // Reset form on close
 }
 
 // Handle form submission
 travelForm.addEventListener("submit", async (e) => {
   e.preventDefault();
+
+  // This object matches your Pydantic model (ComboCreateUpdate)
   const travelData = {
-    id: editTravelId || new Date().getTime().toString(),
     title: travelForm.title.value,
     description: travelForm.description.value,
     category: travelForm.category.value,
     base_price: parseFloat(travelForm.base_price.value),
     inclusions: travelForm.inclusions.value,
-    created_at: new Date().toISOString(),
   };
 
   try {
     if (editTravelId) {
-      await ApiService.put(`/travel/${editTravelId}`, travelData);
+      //
+      // --- THIS IS THE FIX ---
+      // The path must be /travel/combos/[ID]
+      //
+      await ApiService.put(`/travel/combos/${editTravelId}`, travelData);
     } else {
-      await ApiService.post("/travel/", travelData);
+      //
+      // --- THIS IS THE FIX ---
+      // The path must be /travel/combos
+      //
+      await ApiService.post("/travel/combos", travelData);
     }
     closeModal();
-    loadTravels();
+    loadTravels(); // Refresh the list
   } catch (error) {
     console.error("Error saving travel combo:", error);
+    alert("Failed to save combo. Check console for details."); // Give user feedback
   }
 });
 
-// Edit Travel
-async function editTravel(id, data) {
-  editTravelId = id;
-  openModal(data);
+// Edit Travel - This function now just opens the modal
+function editTravel(id, data) {
+  // Pass the full data object, including the ID
+  openModal({ ...data, id: id });
 }
 
-// ✅ Delete Travel using custom modal
+// Delete Travel using custom modal
 function showDeleteModal(id) {
   deleteTravelId = id;
   confirmModal.style.display = "flex";
@@ -137,23 +155,28 @@ function showDeleteModal(id) {
 async function handleDeleteConfirm() {
   if (!deleteTravelId) return;
   try {
-    await ApiService.delete(`/travel/${deleteTravelId}`);
+    //
+    // --- THIS IS THE FIX ---
+    // The path must be /travel/combos/[ID]
+    //
+    await ApiService.delete(`/travel/combos/${deleteTravelId}`);
     confirmModal.style.display = "none";
-    deleteTravelId = "";
-    loadTravels();
+    deleteTravelId = null;
+    loadTravels(); // Refresh the list
   } catch (error) {
     console.error("Error deleting combo:", error);
+    alert("Failed to delete combo. Check console for details.");
   }
 }
 
 // Event Listeners for delete modal
 cancelDeleteBtn.addEventListener("click", () => {
   confirmModal.style.display = "none";
-  deleteTravelId = "";
+  deleteTravelId = null;
 });
 confirmDeleteBtn.addEventListener("click", handleDeleteConfirm);
 
-// Handle button clicks
+// Handle button clicks (Event Delegation)
 travelList.addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-action]");
   if (!btn) return;
@@ -161,6 +184,7 @@ travelList.addEventListener("click", (e) => {
   const id = btn.dataset.id;
 
   if (action === "edit") {
+    // Get all data from the button's data attributes
     const data = {
       title: btn.dataset.title,
       description: btn.dataset.description,
@@ -174,11 +198,16 @@ travelList.addEventListener("click", (e) => {
   }
 });
 
+// Close modals on outside click
 window.onclick = function (event) {
   if (event.target === modal) closeModal();
-  if (event.target === confirmModal) confirmModal.style.display = "none";
+  if (event.target === confirmModal) {
+    confirmModal.style.display = "none";
+    deleteTravelId = null;
+  }
 };
 
+// Helper functions to prevent HTML injection
 function escapeHtml(str = "") {
   return String(str)
     .replaceAll("&", "&amp;")

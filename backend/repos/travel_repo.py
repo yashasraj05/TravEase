@@ -1,50 +1,96 @@
-from core.db import memory_db
+# backend/repos/travel_repo.py
+import os
+import datetime
+from typing import List, Dict, Any, Optional
+
+# Use your SQLite wrapper and its shared instance
+from core.sqlite_db import memory_db, init_db
+
+# ensure DB and table exist
+init_db()
+
+DB_TABLE = "travel_combos"
 
 
 class TravelComboRepo:
-    """Handles database CRUD for travel combos."""
+    def __init__(self):
+        # memory_db is already configured with DB_FILE path in sqlite_db.py
+        self.db = memory_db
+        # ensure table exists (init_db already called above)
 
-    def get_all(self):
-        return memory_db.fetch_all("SELECT * FROM travel_combos ORDER BY created_at ASC")
+    def _row_to_dict(self, row: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        if not row:
+            return {}
+        # row is already a dict because sqlite_db.dict_factory returns dict
+        return {
+            "id": row.get("id"),
+            "title": row.get("title"),
+            "description": row.get("description"),
+            "category": row.get("category"),
+            "base_price": row.get("base_price"),
+            "inclusions": row.get("inclusions"),
+            "created_at": row.get("created_at"),
+            "updated_at": row.get("updated_at"),
+        }
 
-    def get_by_id(self, combo_id: int):
-        return memory_db.fetch_one("SELECT * FROM travel_combos WHERE id = ?", (combo_id,))
+    def get_all(self) -> List[Dict[str, Any]]:
+        sql = f"SELECT * FROM {DB_TABLE} ORDER BY id ASC;"
+        rows = self.db.fetch_all(sql)
+        return [self._row_to_dict(r) for r in rows]
 
-    def create(self, data: dict):
-        query = """
-            INSERT INTO travel_combos (title, description, category, base_price, inclusions, created_at)
-            VALUES (?, ?, ?, ?, ?, datetime('now'))
+    def get_by_id(self, id_: int) -> Optional[Dict[str, Any]]:
+        sql = f"SELECT * FROM {DB_TABLE} WHERE id = ? LIMIT 1;"
+        row = self.db.fetch_one(sql, (id_,))
+        return self._row_to_dict(row) if row else None
+
+    def create(self, data: Dict[str, Any]) -> int:
+        now_iso = datetime.datetime.utcnow().isoformat()
+        created = data.get("created_at") or now_iso
+        updated = data.get("updated_at") or now_iso
+
+        sql = f"""
+        INSERT INTO {DB_TABLE} (title, description, category, base_price, inclusions, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?);
         """
         params = (
-            data["title"],
-            data["description"],
-            data["category"],
-            data["base_price"],
-            data["inclusions"],
+            data.get("title"),
+            data.get("description"),
+            data.get("category"),
+            float(data.get("base_price")) if data.get("base_price") is not None else None,
+            data.get("inclusions"),
+            created,
+            updated,
         )
-        return memory_db.execute(query, params)
+        new_id = self.db.execute(sql, params)
+        return int(new_id) if new_id is not None else -1
 
-    def update(self, combo_id: int, data: dict):
-        query = """
-            UPDATE travel_combos
-            SET title = ?, description = ?, category = ?, base_price = ?, inclusions = ?
-            WHERE id = ?
+    def update(self, id_: int, update_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        now_iso = datetime.datetime.utcnow().isoformat()
+        updated = update_data.get("updated_at") or now_iso
+
+        sql = f"""
+        UPDATE {DB_TABLE}
+        SET title = ?, description = ?, category = ?, base_price = ?, inclusions = ?, updated_at = ?
+        WHERE id = ?;
         """
         params = (
-            data["title"],
-            data["description"],
-            data["category"],
-            data["base_price"],
-            data["inclusions"],
-            combo_id,
+            update_data.get("title"),
+            update_data.get("description"),
+            update_data.get("category"),
+            float(update_data.get("base_price")) if update_data.get("base_price") is not None else None,
+            update_data.get("inclusions"),
+            updated,
+            id_,
         )
-        memory_db.execute(query, params)
-        return self.get_by_id(combo_id)
+        self.db.execute(sql, params)
+        return self.get_by_id(id_)
 
-    def delete(self, combo_id: int):
-        existing = self.get_by_id(combo_id)
-        if not existing:
-            return {"error": f"Travel combo {combo_id} not found"}
+    def delete(self, id_: int) -> bool:
+        sql = f"DELETE FROM {DB_TABLE} WHERE id = ?;"
+        self.db.execute(sql, (id_,))
+        return True
 
-        memory_db.execute("DELETE FROM travel_combos WHERE id = ?", (combo_id,))
-        return {"deleted": True}
+    def find_by_title(self, title: str) -> Optional[Dict[str, Any]]:
+        sql = f"SELECT * FROM {DB_TABLE} WHERE LOWER(title) = LOWER(?) LIMIT 1;"
+        row = self.db.fetch_one(sql, (title,))
+        return self._row_to_dict(row) if row else None
